@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project History"
+  short_description: "Recover and record project decisions and evidence"
+  default_prompt: "Use $project-history to recover the reasoning behind this task and identify any prior decisions that matter."
