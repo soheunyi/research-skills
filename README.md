@@ -33,8 +33,8 @@ Start a new session to pick up the skills. To update the installed files, run `g
 
 Ask the agent to initialize project history in a chosen project. Decide whether that project's notes should stay local or be tracked. The default location is the project's own `project-history/` directory. Keep project notes and experimental data out of this skills checkout.
 
-For routine use, add this guidance to the relevant AGENTS.md or CLAUDE.md.
+For routine use, add this guidance to AGENTS.md, CLAUDE.md or GEMINI.md as appropriate. Python 3 and Git (for Git projects) support the shared local preference check.
 
-> When the project has a project-history/ directory or a configured history path, use the project-history skill on context changes. Scan filenames, read relevant entries before substantive work and record meaningful decisions when edits are allowed.
+> On project or task changes, use `~/.agents/skills/project-history/SKILL.md` for an existing project history or explicit setup. The skill package itself is not a history. Without history, consider suggesting setup only when repeated experiments, consequential decisions or difficulty recalling past work make it useful. Before suggesting, follow the skill's preference check. Never ask again for a declined project. Record an explicit decline with the same helper. Never initialize without consent.
 
 Invoke preregister before launching an experiment intended to decide a claim. Reused evaluation data must be disclosed. Exploratory results remain exploratory even with a written plan.
