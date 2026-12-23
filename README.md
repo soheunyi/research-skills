@@ -1,21 +1,27 @@
 # Research Skills
 
-Two independent Markdown skills for Codex and Claude Code.
+Independent Markdown skills for Codex, Claude Code and Antigravity (`agy`). Use any one without the others.
 
 | Skill | When to use it |
 | --- | --- |
 | [project-history](project-history/SKILL.md) | Recover earlier decisions, keep track of evidence and failed attempts, and record what changed in a research or software project. |
 | [preregister](preregister/SKILL.md) | Before a claim-deciding experiment, freeze the data, model, metrics and decision rule. Report all outcomes against that rule. |
+| [unload-cognitive-debt](unload-cognitive-debt/SKILL.md) | Walk through your own report, proof, slides or code one idea at a time until you can explain it again. |
+| [excerpt](excerpt/SKILL.md) | Get a verified, word-for-word passage from a source, with its exact location. |
+| [ai-writing-cleanup](ai-writing-cleanup/SKILL.md) | Make AI-written slides, drafts and explanations concrete, without losing assumptions or evidence. |
+| [minimal-recent-edit](minimal-recent-edit/SKILL.md) | Fix only grammar and broken flow in recently changed prose. |
+| [ykwim](ykwim/SKILL.md) | Check that the agent's planned action matches what you meant. |
 
 For example, preregister a model comparison before scoring. After the run, keep the protocol and results in the experiment directory. If the results change the research direction, write a short history entry explaining why and link back to them.
 
 ## Install
 
-Clone this repository into a stable location. From the checkout root, run the following in Bash or Zsh. The commands leave existing installations untouched.
+Clone this repository into a stable location. From the checkout root, run the following in Bash or Zsh. The commands link every skill and leave existing installations untouched. Codex and Antigravity read `~/.agents/skills`. Claude Code reads `~/.claude/skills`.
 
 ```sh
 mkdir -p "$HOME/.agents/skills" "$HOME/.claude/skills"
-for skill in project-history preregister; do
+for file in */SKILL.md; do
+  skill="${file%/SKILL.md}"
   for root in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
     target="$root/$skill"
     if [ -e "$target" ] || [ -L "$target" ]; then
