@@ -44,3 +44,7 @@ For routine use, add this guidance to AGENTS.md, CLAUDE.md or GEMINI.md as appro
 > On project or task changes, use `~/.agents/skills/project-history/SKILL.md` for an existing project history or explicit setup. The skill package itself is not a history. Without history, consider suggesting setup only when repeated experiments, consequential decisions or difficulty recalling past work make it useful. Before suggesting, follow the skill's preference check. Never ask again for a declined project. Record an explicit decline with the same helper. Never initialize without consent.
 
 Invoke preregister before launching an experiment intended to decide a claim. Reused evaluation data must be disclosed. Exploratory results remain exploratory even with a written plan.
+
+## License
+
+[MIT](LICENSE)
