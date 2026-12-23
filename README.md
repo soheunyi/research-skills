@@ -8,7 +8,8 @@ Independent Markdown skills for Codex, Claude Code and Antigravity (`agy`). Use 
 | [preregister](preregister/SKILL.md) | Before a claim-deciding experiment, freeze the data, model, metrics and decision rule. Report all outcomes against that rule. |
 | [unload-cognitive-debt](unload-cognitive-debt/SKILL.md) | Walk through your own report, proof, slides or code one idea at a time until you can explain it again. |
 | [excerpt](excerpt/SKILL.md) | Get a verified, word-for-word passage from a source, with its exact location. |
-| [ai-writing-cleanup](ai-writing-cleanup/SKILL.md) | Make AI-written slides, drafts and explanations concrete, without losing assumptions or evidence. |
+| [writing-guide](writing-guide/SKILL.md) | Review a paper or report for story, claims, wordy or AI-sounding prose, citations and submission readiness. Guide by Zhuang Liu Lab. |
+| [figure-guide](figure-guide/SKILL.md) | Design or check figures, diagrams, plots, tables and captions. Guide by Zhuang Liu Lab. |
 | [minimal-recent-edit](minimal-recent-edit/SKILL.md) | Fix only grammar and broken flow in recently changed prose. |
 | [ykwim](ykwim/SKILL.md) | Check that the agent's planned action matches what you meant. |
 
@@ -45,6 +46,10 @@ For routine use, add this guidance to AGENTS.md, CLAUDE.md or GEMINI.md as appro
 
 Invoke preregister before launching an experiment intended to decide a claim. Reused evaluation data must be disclosed. Exploratory results remain exploratory even with a written plan.
 
+## Acknowledgements
+
+`writing-guide` and `figure-guide` use the [Writing Guide](https://github.com/zlab-princeton-internal/writing-guide) and [Figure & Table Guide](https://github.com/zlab-princeton-internal/figure-guide) by [Zhuang Liu](https://liuzhuang13.github.io/), Zhuang Liu Lab, Princeton University. Thank you for sharing them. Please credit the original repositories if you reuse the guides. Each skill folder has a notice with the exact version and the changes made. The original author is not involved in this repository.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except [writing-guide](writing-guide/NOTICE.md) and [figure-guide](figure-guide/NOTICE.md), which are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
