@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unload Cognitive Debt"
+  short_description: "Rebuild understanding of your own work, one step at a time"
+  default_prompt: "Use $unload-cognitive-debt to walk me through my existing work one section at a time, starting with why each step matters."

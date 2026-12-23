@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Writing Cleanup"
+  short_description: "Make AI-written prose concrete and direct"
+  default_prompt: "Use $ai-writing-cleanup to make this draft concrete, direct, and easy to scan while preserving its meaning, sources, and notation."
