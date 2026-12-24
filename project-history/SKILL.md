@@ -20,9 +20,19 @@ Use the history path designated by the user or project instructions, otherwise t
 
 When the user asks, or a decision, discovery, consequential failure or unresolved result will matter later, write a concise Markdown record as part of the work. Respect read-only tasks and project boundaries. Skip routine activity. Reuse existing reports when they already answer the question. Link to evidence and capture missing reasoning between reports. Keep preregistration separate and intact. Follow the project's preregistration procedure when applicable.
 
-Use English filenames and prose. Let a directory listing tell the story, e.g. `2026-12-14_group-aggregation-failed-the-consistency-threshold.md`. Use the event date when known. Otherwise use the recording date and disclose uncertainty. Group connected developments when useful. Choose a distinct name if a file exists. Recheck nearby records before saving so concurrent work survives.
+Before creating a file, ask whether a future reader would look up this event separately. For a refinement of the same question under the same conditions, add a short dated update to the existing note. Preserve the original evidence and decision. Skip changes already documented there. Use a separate linked note for a new decision, a material change in the population, comparator or evaluation, or a correction that reverses a conclusion. Re-read before saving so concurrent work survives.
 
-Use light YAML frontmatter with `date` and, when useful, `related` as a list of relative paths to other records. Quote paths containing brackets. No fixed body template. Include what matters from the question, alternatives, reason for the choice, evidence, outcome, limits and remaining uncertainty. Link to a specific report, commit or other verifiable source. Use relative links from the real history directory.
+Use English filenames and prose. Let a directory listing tell the story, e.g. `2026-12-14_group-aggregation-failed-the-consistency-threshold.md`. Use the event date when known. Otherwise use the recording date and disclose uncertainty. Choose a distinct name if a file exists.
+
+Use light YAML frontmatter with `date`, `significance` and optional `related` paths to other records. Quote paths containing brackets. Judge importance by what a returning researcher needs to know.
+
+- `major` changes a central claim, default method, project direction or the validity of prior results.
+- `standard` records a useful experiment, finding or decision. Use this when uncertain.
+- `minor` preserves a detail worth retrieving independently, such as a recovery procedure. Prefer appending routine details to a related note.
+
+When scanning a large history, start with relevant major decisions and follow evidence across levels. Older notes without a level remain searchable. Do not bulk relabel them. A level never determines the validity of evidence.
+
+No fixed body template. Include what matters from the question, alternatives, reason for the choice, evidence, outcome, limits and remaining uncertainty. Link to a specific report, commit or other verifiable source. Use relative links from the real history directory.
 
 Quote important user wording verbatim in its original language when available and appropriate for the audience. Attribute it. Omit sensitive material. Without exact wording, paraphrase and label inferred motives. Distinguish a suggestion from a human decision and an exploratory result from validation.
 
