@@ -66,6 +66,9 @@ def valid(state):
             isinstance(note.get("color"), str)
             and isinstance(note.get("group"), (str, type(None)))
         )
+        # Optional. Maps from before notes could be resized have neither.
+        for size in ("width", "height"):
+            require(size not in note or (numeric(note[size]) and note[size] > 0))
         for kind in ("files", "history"):
             require(
                 isinstance(note.get(kind), list)

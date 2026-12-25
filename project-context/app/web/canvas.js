@@ -1,7 +1,10 @@
 /**
  * Freeform notebook canvas. No dependencies. Load canvas.css alongside it.
  *
- * @typedef {{id:string,x:number,y:number,text:string,color:string,group:string|null,files:string[],history:string[]}} Note
+ * @typedef {{id:string,x:number,y:number,text:string,color:string,group:string|null,files:string[],history:string[],
+ *   width?:number,height?:number}} Note
+ *   Absent width means the default. Absent height fits the content; a stored height is a minimum,
+ *   so text is never cut off.
  * @typedef {{from:string,to:string}} Edge  Directed; at most one edge per pair of notes.
  * @typedef {{notes:Note[],edges:Edge[],view:{x:number,y:number,zoom:number}}} CanvasState
  *   Screen position = note position * view.zoom + view.x / view.y.
@@ -12,6 +15,13 @@
 
 const NOTE_WIDTH = 288;
 const NOTE_HEIGHT = 72;
+const MIN_WIDTH = 140;
+const MIN_HEIGHT = 52;
+const MAX_SIZE = 4000;
+/** Below this zoom, only the selected note shows handles, so they never bury small notes. */
+const FAR_ZOOM = 0.4;
+/** Screen distance from a note to its toolbar. Leaves room for the connector and the grip. */
+const TOOLBAR_GAP = 34;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
 const DRAG_THRESHOLD = 4;
@@ -53,6 +63,8 @@ const newId = () =>
   globalThis.crypto?.randomUUID?.() ??
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const baseName = (path) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+const isBlank = (note) =>
+  !note.text.trim() && !note.files.length && !note.history.length;
 const isKind = (kind) => kind === "files" || kind === "history";
 
 function el(tag, className, attributes = {}) {
@@ -130,6 +142,9 @@ export function createCanvas(root, state, hooks) {
     note.group ??= null;
     note.files ??= [];
     note.history ??= [];
+    for (const key of ["width", "height"])
+      if (key in note && !(Number.isFinite(note[key]) && note[key] > 0))
+        delete note[key];
   }
 
   // --- DOM -----------------------------------------------------------------
@@ -156,7 +171,8 @@ export function createCanvas(root, state, hooks) {
   const help = el("p", "rc-sr", { id: `rc-help-${newId()}` });
   help.textContent =
     "Press N for a new note. On a note, press Enter to edit, Space to select, C to connect. " +
-    "With notes selected, use arrow keys to move them, Delete to remove them, and period to reach the note controls.";
+    "With notes selected, use arrow keys to move them, Alt+Shift with arrow keys to resize them, " +
+    "Delete to remove them, and period to reach the note controls.";
   stage.setAttribute("aria-describedby", help.id);
   const live = el("div", "rc-sr", { role: "status", "aria-live": "polite" });
 
@@ -221,7 +237,11 @@ export function createCanvas(root, state, hooks) {
   let linking = null;
   let gesture = null;
   let clickCreates = false;
+  /** Whether the latest press became a drag. Its click must not reach links or buttons. */
+  let dragged = false;
   let spaceHeld = false;
+  /** Focused note that Space selects on release, unless Space was held to pan. */
+  let spaceToggle = null;
 
   const serialize = () =>
     JSON.stringify({ notes: state.notes, edges: state.edges });
@@ -267,6 +287,13 @@ export function createCanvas(root, state, hooks) {
       if (note.group) sizes.set(note.group, (sizes.get(note.group) ?? 0) + 1);
     for (const note of state.notes)
       if (note.group && sizes.get(note.group) < 2) note.group = null;
+    const draft = editing && getNote(editing.id);
+    if (draft && isBlank(draft)) {
+      // Undo must never bring back an empty note. finishEdit records the outcome.
+      sync();
+      hooks.change();
+      return;
+    }
     const next = serialize();
     sync();
     if (next === current) {
@@ -304,7 +331,7 @@ export function createCanvas(root, state, hooks) {
   const resizes = new ResizeObserver((entries) => {
     for (const { target } of entries) {
       const card = cards.get(target.dataset.noteId);
-      if (card) [card.w, card.h] = [target.offsetWidth, target.offsetHeight];
+      if (card) measure(card);
     }
     drawLinks();
     placeToolbar();
@@ -329,12 +356,55 @@ export function createCanvas(root, state, hooks) {
       } else handle.setAttribute("aria-label", "Connect this note to another");
       return handle;
     });
-    node.append(body, chips, ...handles);
+    const edges = ["n", "e", "s", "w", "ne", "se", "sw", "nw"].map((edge) =>
+      el("div", "rc-resize", {
+        "data-resize": edge,
+        title: "Drag to resize. Double-click for automatic size",
+        "aria-hidden": "true",
+      }),
+    );
+    const grip = el("div", "rc-grip", {
+      title: "Drag to move",
+      "aria-hidden": "true",
+    });
+    grip.innerHTML =
+      '<svg viewBox="0 0 20 8"><path d="M4 2h.01M10 2h.01M16 2h.01M4 6h.01M10 6h.01M16 6h.01"/></svg><span>Move</span>';
+    node.append(body, chips, ...edges, ...handles, grip);
     noteLayer.append(node);
     const card = { node, body, chips, text: null, attached: null, w: 0, h: 0 };
     cards.set(note.id, card);
     resizes.observe(node);
     return card;
+  }
+
+  /** Apply a note's stored size to its card, then measure what the content needs. */
+  function applySize(note, card) {
+    const { style } = card.node;
+    style.width = note.width
+      ? `${clamp(note.width, MIN_WIDTH, MAX_SIZE)}px`
+      : "";
+    style.minHeight = note.height
+      ? `${clamp(note.height, MIN_HEIGHT, MAX_SIZE)}px`
+      : "";
+    if (editing?.id === note.id) growEditor();
+    measure(card);
+  }
+
+  function measure(card) {
+    [card.w, card.h] = [card.node.offsetWidth, card.node.offsetHeight];
+  }
+
+  /** Resize a note. A height at or below what the content needs means automatic height. */
+  function setSize(note, width, height) {
+    const card = cards.get(note.id);
+    note.width = clamp(Math.round(width), MIN_WIDTH, MAX_SIZE);
+    if (note.width === NOTE_WIDTH) delete note.width;
+    delete note.height;
+    applySize(note, card);
+    if (height && Math.round(height) > card.h) {
+      note.height = Math.min(Math.round(height), MAX_SIZE);
+      applySize(note, card);
+    }
   }
 
   function drawChips(note, card) {
@@ -408,15 +478,9 @@ export function createCanvas(root, state, hooks) {
       drawChips(note, card);
       card.node.dataset.color = note.color;
       card.node.classList.toggle("is-editing", isEditing);
-      card.node.classList.toggle(
-        "is-blank",
-        !isEditing &&
-          !note.text.trim() &&
-          !note.history.length &&
-          !note.files.length,
-      );
+      card.node.classList.toggle("is-blank", !isEditing && isBlank(note));
       card.node.setAttribute("aria-label", `Note: ${noteName(note)}`);
-      [card.w, card.h] = [card.node.offsetWidth, card.node.offsetHeight];
+      applySize(note, card);
     }
     placeNotes();
     paintSelection();
@@ -537,8 +601,11 @@ export function createCanvas(root, state, hooks) {
 
   function placeToolbar() {
     const notes = state.notes.filter((note) => selection.has(note.id));
+    // Appearing under a press would put the controls in the way of the drag.
     toolbar.hidden =
-      !notes.length || Boolean(linking) || Boolean(gesture?.moved);
+      !notes.length ||
+      Boolean(linking) ||
+      Boolean(gesture && (gesture.moved || !gesture.keepToolbar));
     if (toolbar.hidden) return;
     const single = notes.length === 1;
     const color = notes.every((note) => note.color === notes[0].color)
@@ -560,19 +627,54 @@ export function createCanvas(root, state, hooks) {
       (Boolean(notes[0].group) &&
         notes.every((note) => note.group === notes[0].group));
     tools.ungroup.hidden = !notes.some((note) => note.group);
-    const area = bounds(notes);
+    const onScreen = ({ x, y, w, h }) => ({
+      x: x * view.zoom + view.x,
+      y: y * view.zoom + view.y,
+      w: w * view.zoom,
+      h: h * view.zoom,
+    });
+    const area = onScreen(bounds(notes));
+    const [w, h] = [toolbar.offsetWidth, toolbar.offsetHeight];
     const margin = 8;
-    const top = area.y * view.zoom + view.y - toolbar.offsetHeight - 14;
-    const below = (area.y + area.h) * view.zoom + view.y + 14;
-    const left =
-      (area.x + area.w / 2) * view.zoom + view.x - toolbar.offsetWidth / 2;
-    toolbar.style.left = `${clamp(left, margin, Math.max(margin, stage.clientWidth - toolbar.offsetWidth - margin))}px`;
-    toolbar.style.top = `${clamp(top < 68 ? below : top, margin, Math.max(margin, stage.clientHeight - toolbar.offsetHeight - margin))}px`;
+    const top = 68;
+    const centered = area.x + area.w / 2 - w / 2;
+    const boxes = state.notes.map((note) => ({
+      ...onScreen(box(note)),
+      // Covering the selected notes is far worse than covering a neighbor.
+      weight: selection.has(note.id) ? 1000 : 1,
+    }));
+    let best = null;
+    for (const [left, y] of [
+      [centered, area.y - h - TOOLBAR_GAP],
+      [centered, area.y + area.h + TOOLBAR_GAP],
+      [area.x + area.w + TOOLBAR_GAP, area.y],
+      [area.x - w - TOOLBAR_GAP, area.y],
+    ]) {
+      const spot = {
+        x: clamp(
+          left,
+          margin,
+          Math.max(margin, stage.clientWidth - w - margin),
+        ),
+        y: clamp(y, top, Math.max(top, stage.clientHeight - h - margin)),
+        covered: 0,
+      };
+      for (const b of boxes)
+        spot.covered +=
+          b.weight *
+          Math.max(0, Math.min(spot.x + w, b.x + b.w) - Math.max(spot.x, b.x)) *
+          Math.max(0, Math.min(spot.y + h, b.y + b.h) - Math.max(spot.y, b.y));
+      if (!best || spot.covered < best.covered) best = spot;
+      if (!best.covered) break;
+    }
+    toolbar.style.left = `${best.x}px`;
+    toolbar.style.top = `${best.y}px`;
   }
 
   function applyView() {
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
     world.style.setProperty("--rc-inverse", String(1 / view.zoom));
+    stage.classList.toggle("is-far", view.zoom < FAR_ZOOM);
     let gap = 24 * view.zoom;
     while (gap < 14) gap *= 2;
     stage.style.backgroundSize = `${gap}px ${gap}px`;
@@ -696,8 +798,12 @@ export function createCanvas(root, state, hooks) {
 
   function growEditor() {
     if (!editing) return;
-    editing.input.style.height = "auto";
-    editing.input.style.height = `${editing.input.scrollHeight}px`;
+    // Measure the text alone. Afterwards the field stretches to fill a taller note.
+    const { style } = editing.input;
+    style.flex = "none";
+    style.height = "auto";
+    style.height = `${editing.input.scrollHeight}px`;
+    style.flex = "";
   }
 
   function startEdit(id) {
@@ -717,6 +823,8 @@ export function createCanvas(root, state, hooks) {
     if (!cards.has(id)) sync();
     cards.get(id).body.after(input);
     input.addEventListener("input", () => {
+      // An input method can still report text after the field has closed.
+      if (editing?.input !== input) return;
       note.text = input.value;
       growEditor();
       hooks.change();
@@ -742,13 +850,7 @@ export function createCanvas(root, state, hooks) {
     editing = null;
     input.remove();
     const note = getNote(id);
-    const keep = Boolean(
-      note &&
-      (note.text.trim() ||
-        note.files.length ||
-        note.history.length ||
-        awaitingPick.has(id)),
-    );
+    const keep = Boolean(note && (!isBlank(note) || awaitingPick.has(id)));
     if (note && !keep) {
       removeNotes([id]);
       hooks.change();
@@ -1007,42 +1109,89 @@ export function createCanvas(root, state, hooks) {
 
   // --- Pointer -------------------------------------------------------------
 
+  // Moves and releases are heard on the window, so a fast drag that leaves the canvas or crosses
+  // the app's floating controls before the pointer is captured still reaches its gesture.
+
   function begin(event, type, data = {}) {
     gesture = {
       type,
       pointer: event.pointerId,
+      // The held button's bit in event.buttons. Auxiliary (1) is 4 there.
+      button: event.button === 1 ? 4 : 1,
+      start: pointIn(event),
       startX: event.clientX,
       startY: event.clientY,
-      start: pointIn(event),
-      viewX: view.x,
-      viewY: view.y,
+      last: { clientX: event.clientX, clientY: event.clientY },
       moved: false,
       ...data,
     };
   }
 
   function beginMove(event, data = {}) {
-    const origins = state.notes
+    begin(event, "move", data);
+    gesture.origins = state.notes
       .filter((note) => selection.has(note.id))
       .map((note) => ({ note, x: note.x, y: note.y }));
-    begin(event, "move", { origins, ...data });
   }
+
+  function beginResize(event, id, edge) {
+    const note = getNote(id);
+    const keepToolbar = selection.has(id) && !toolbar.hidden;
+    if (editing?.id !== id) select([id], id);
+    const { width, height } = note;
+    begin(event, "resize", {
+      note,
+      edge,
+      from: { ...box(note), width, height },
+      keepToolbar,
+    });
+    placeToolbar();
+    stage.style.setProperty(
+      "--rc-cursor",
+      getComputedStyle(event.target).cursor,
+    );
+  }
+
+  on(
+    window,
+    "pointerdown",
+    () => {
+      dragged = false;
+      spaceToggle = null;
+    },
+    { capture: true },
+  );
 
   on(stage, "pointerdown", (event) => {
     const { target } = event;
-    if (gesture || toolbar.contains(target)) return;
+    if (gesture) {
+      if (event.pointerId !== gesture.pointer) return;
+      // The release was never reported. Do not let it block this press.
+      endGesture("interrupt");
+    }
     clickCreates = false;
+    if (toolbar.contains(target)) return;
     if (event.button === 1 || (event.button === 0 && spaceHeld)) {
       event.preventDefault();
-      begin(event, "pan");
+      begin(event, "pan", { keepToolbar: true });
       return;
     }
     if (event.button !== 0 || target === editing?.input) return;
 
     const id = target.closest("[data-note-id]")?.dataset.noteId;
     const handle = target.closest(".rc-handle");
+    const edge = target.closest("[data-resize]")?.dataset.resize;
     if (target.closest("button") && !handle && !linking) return;
-    if (editing?.id === id && id && !handle) return;
+    if (id && editing?.id === id && !handle) {
+      // The note stays in editing. Its text is for selecting, so only the grip moves it.
+      if (edge) beginResize(event, id, edge);
+      else if (target.closest(".rc-grip")) {
+        select([id], id);
+        beginMove(event);
+      }
+      return;
+    }
+    const wasSelected = selection.has(id);
     const endedEdit = finishEdit();
     if (id && !getNote(id)) return;
 
@@ -1057,15 +1206,17 @@ export function createCanvas(root, state, hooks) {
       begin(event, "link");
       return;
     }
+    if (edge) return beginResize(event, id, edge);
     if (id) {
+      const keepToolbar = wasSelected && !toolbar.hidden;
       if (event.shiftKey) {
-        toggle(id);
-        return;
+        if (!wasSelected) toggle(id);
+        beginMove(event, { deselect: wasSelected ? id : null, keepToolbar });
+      } else {
+        select(wasSelected ? [...selection] : withGroup(id), id);
+        beginMove(event, { narrow: wasSelected ? id : null, keepToolbar });
       }
-      const wasSelected = selection.has(id);
-      if (wasSelected) select([...selection], id);
-      else select(withGroup(id), id);
-      beginMove(event, { narrow: wasSelected ? id : null });
+      placeToolbar();
       return;
     }
     const frame = target.closest(".rc-group");
@@ -1075,12 +1226,13 @@ export function createCanvas(root, state, hooks) {
         .map((note) => note.id);
       select(event.shiftKey ? [...selection, ...members] : members);
       beginMove(event);
+      placeToolbar();
       return;
     }
-    const edge = target.closest(".rc-edge");
-    if (edge) {
+    const line = target.closest(".rc-edge");
+    if (line) {
       select([]);
-      selectedEdge = edge.dataset.edge;
+      selectedEdge = line.dataset.edge;
       drawLinks();
       return;
     }
@@ -1093,36 +1245,42 @@ export function createCanvas(root, state, hooks) {
     begin(event, event.pointerType === "touch" ? "pan" : "marquee", { kept });
   });
 
-  on(stage, "pointermove", (event) => {
-    if (!gesture) {
-      if (linking) trackLink(event);
-      return;
-    }
-    if (event.pointerId !== gesture.pointer) return;
-    const dx = event.clientX - gesture.startX;
-    const dy = event.clientY - gesture.startY;
+  /** Bring the current gesture to a pointer position, starting the drag once it is clearly one. */
+  function track({ clientX, clientY }) {
+    const { type, start, last } = gesture;
     if (!gesture.moved) {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-      gesture.moved = true;
+      const distance = Math.hypot(
+        clientX - gesture.startX,
+        clientY - gesture.startY,
+      );
+      if (distance < DRAG_THRESHOLD) return;
+      gesture.moved = dragged = true;
       clickCreates = false;
+      stage.dataset.gesture = type;
       // Capture only once dragging, so plain clicks still reach links.
-      stage.setPointerCapture(event.pointerId);
-      stage.dataset.gesture = gesture.type;
+      try {
+        stage.setPointerCapture(gesture.pointer);
+      } catch {
+        // The pointer is already up. The window listeners finish the gesture.
+      }
       placeToolbar();
     }
-    if (gesture.type === "pan") setView(gesture.viewX + dx, gesture.viewY + dy);
-    else if (gesture.type === "link") trackLink(event);
-    else if (gesture.type === "move") {
-      const point = pointIn(event);
+    gesture.last = { clientX, clientY };
+    const point = pointIn(gesture.last);
+    if (type === "pan")
+      setView(view.x + clientX - last.clientX, view.y + clientY - last.clientY);
+    else if (type === "link") trackLink(gesture.last);
+    else if (type === "move") {
       for (const { note, x, y } of gesture.origins) {
-        note.x = Math.round(x + point.wx - gesture.start.wx);
-        note.y = Math.round(y + point.wy - gesture.start.wy);
+        note.x = Math.round(x + point.wx - start.wx);
+        note.y = Math.round(y + point.wy - start.wy);
       }
       placeNotes();
+    } else if (type === "resize") {
+      resizeTo(point.wx - start.wx, point.wy - start.wy);
     } else {
-      const point = pointIn(event);
-      const [x1, x2] = [gesture.start.wx, point.wx].sort((a, b) => a - b);
-      const [y1, y2] = [gesture.start.wy, point.wy].sort((a, b) => a - b);
+      const [x1, x2] = [start.wx, point.wx].sort((a, b) => a - b);
+      const [y1, y2] = [start.wy, point.wy].sort((a, b) => a - b);
       Object.assign(marquee.style, {
         left: `${x1 * view.zoom + view.x}px`,
         top: `${y1 * view.zoom + view.y}px`,
@@ -1139,28 +1297,71 @@ export function createCanvas(root, state, hooks) {
         primary,
       );
     }
-  });
+  }
 
-  function endGesture(event) {
-    if (!gesture || event.pointerId !== gesture.pointer) return;
-    const { type, moved, narrow } = gesture;
-    const cancelled = event.type !== "pointerup";
+  /** Resize from the dragged edge or corner. The opposite side stays where it is. */
+  function resizeTo(dx, dy) {
+    const { note, edge, from } = gesture;
+    const [north, west] = [edge.includes("n"), edge.includes("w")];
+    const vertical = north || edge.includes("s");
+    setSize(
+      note,
+      west ? from.w - dx : edge.includes("e") ? from.w + dx : from.w,
+      // Clamp here: zero would read as "no height given".
+      vertical ? Math.max(1, from.h + (north ? -dy : dy)) : from.height,
+    );
+    const { w, h } = box(note);
+    note.x = west ? Math.round(from.x + from.w - w) : from.x;
+    note.y = north ? Math.round(from.y + from.h - h) : from.y;
+    placeNotes();
+  }
+
+  /** Keep a dragged object under a resting pointer while the view moves beneath it. */
+  function followView() {
+    if (gesture?.moved) track(gesture.last);
+  }
+
+  /**
+   * @param {'release'|'interrupt'|'revert'} how An interrupted drag keeps what is on screen,
+   *   where undo can reach it. Reverting restores what was there before the press.
+   */
+  function endGesture(how) {
+    if (!gesture) return;
+    const ended = gesture;
+    const { type, moved } = ended;
     gesture = null;
     delete stage.dataset.gesture;
     marquee.hidden = true;
-    if (type === "move") {
+    if (how !== "release") clickCreates = false;
+    if (how === "revert") {
+      if (type === "move")
+        for (const { note, x, y } of ended.origins) [note.x, note.y] = [x, y];
+      else if (type === "resize") {
+        const { note, from } = ended;
+        [note.x, note.y] = [from.x, from.y];
+        for (const key of ["width", "height"])
+          if (from[key] === undefined) delete note[key];
+          else note[key] = from[key];
+        applySize(note, cards.get(note.id));
+      } else if (type === "marquee") select(ended.kept);
+      placeNotes();
+    } else if (type === "move" || type === "resize") {
       if (moved) commit();
-      else if (narrow && !cancelled) select([narrow], narrow);
-    } else if (type === "link" && (moved || cancelled)) {
+      else if (how === "release") {
+        if (ended.narrow) select([ended.narrow], ended.narrow);
+        else if (ended.deselect) toggle(ended.deselect);
+      }
+    }
+    if (type === "link" && (moved || how !== "release")) {
       const { from } = linking ?? {};
-      const target = linkTarget(event);
-      const overStage =
-        document.elementFromPoint(event.clientX, event.clientY) === stage;
+      const { clientX, clientY } = ended.last;
+      const target = linkTarget(ended.last);
+      const overStage = document.elementFromPoint(clientX, clientY) === stage;
       stopLinking();
-      if (from && !cancelled) {
+      if (from && how === "release") {
         if (target) connect(from, target);
         else if (overStage) {
-          const point = pointIn(event);
+          const point = pointIn(ended.last);
           const note = createNote(point.wx, point.wy - 20);
           state.edges.push({ from, to: note.id });
           startEdit(note.id);
@@ -1169,11 +1370,41 @@ export function createCanvas(root, state, hooks) {
     }
     placeToolbar();
   }
-  on(stage, "pointerup", endGesture);
-  on(stage, "pointercancel", endGesture);
-  on(stage, "lostpointercapture", endGesture);
-  // A press released outside before a drag began never reaches the stage.
-  on(window, "pointerup", endGesture);
+
+  on(window, "pointermove", (event) => {
+    if (!gesture) {
+      if (linking) trackLink(event);
+      return;
+    }
+    if (event.pointerId !== gesture.pointer) return;
+    // The button came up where the page could not see it, such as over a native menu.
+    if (event.pointerType === "mouse" && !(event.buttons & gesture.button))
+      return endGesture("interrupt");
+    track(event);
+  });
+  on(window, "pointerup", (event) => {
+    if (event.pointerId !== gesture?.pointer) return;
+    // A flick can be released beyond the last reported move.
+    track(event);
+    endGesture("release");
+  });
+  on(window, "pointercancel", (event) => {
+    if (event.pointerId === gesture?.pointer) endGesture("interrupt");
+  });
+  // Ctrl-click on a Mac opens a menu that swallows the release.
+  on(stage, "contextmenu", () => {
+    if (!gesture?.moved) endGesture("interrupt");
+  });
+  on(
+    window,
+    "click",
+    (event) => {
+      if (!dragged || !event.detail) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { capture: true },
+  );
 
   on(stage, "click", (event) => {
     if (event.target.closest(".rc-handle") && event.detail === 0) {
@@ -1188,8 +1419,15 @@ export function createCanvas(root, state, hooks) {
   });
 
   on(stage, "dblclick", (event) => {
-    if (event.target.closest("button, a, textarea")) return;
+    if (dragged || event.target.closest("button, a, textarea, .rc-grip"))
+      return;
     const id = event.target.closest("[data-note-id]")?.dataset.noteId;
+    if (event.target.closest("[data-resize]")) {
+      setSize(getNote(id), NOTE_WIDTH);
+      commit();
+      announce("Automatic size");
+      return;
+    }
     if (id) return startEdit(id);
     const frame = event.target.closest(".rc-group");
     if (!frame) return;
@@ -1203,13 +1441,22 @@ export function createCanvas(root, state, hooks) {
 
   // Controls belonging to the note being edited must not end the edit.
   on(stage, "mousedown", (event) => {
-    if (event.button === 1) event.preventDefault();
-    if (!editing || event.target === editing.input) return;
-    if (
-      toolbar.contains(event.target) ||
-      cards.get(editing.id).node.contains(event.target)
-    )
+    const { target } = event;
+    if (event.button === 1 || gesture?.type === "pan") event.preventDefault();
+    if (editing) {
+      if (
+        target !== editing.input &&
+        (toolbar.contains(target) ||
+          cards.get(editing.id).node.contains(target))
+      )
+        event.preventDefault();
+    } else if (gesture?.type === "move" || gesture?.type === "resize") {
+      // Focus by hand: the browser would scroll a partly visible note under the pointer.
       event.preventDefault();
+      (target.closest("[data-note-id]") ?? stage).focus({
+        preventScroll: true,
+      });
+    }
   });
   on(
     stage,
@@ -1240,28 +1487,25 @@ export function createCanvas(root, state, hooks) {
     draggedText = null;
     splitSelection(pointIn(event));
   });
-  on(
-    stage,
-    "wheel",
-    (event) => {
-      event.preventDefault();
-      const unit =
-        event.deltaMode === 1
-          ? 16
-          : event.deltaMode === 2
-            ? stage.clientHeight
-            : 1;
-      let [dx, dy] = [event.deltaX * unit, event.deltaY * unit];
-      if (event.ctrlKey || event.metaKey) {
-        const point = pointIn(event);
-        zoomAt(Math.exp(-clamp(dy, -24, 24) * 0.01), point.x, point.y);
-        return;
-      }
+  function wheel(event) {
+    event.preventDefault();
+    const unit =
+      event.deltaMode === 1
+        ? 16
+        : event.deltaMode === 2
+          ? stage.clientHeight
+          : 1;
+    let [dx, dy] = [event.deltaX * unit, event.deltaY * unit];
+    if (event.ctrlKey || event.metaKey) {
+      const point = pointIn(event);
+      zoomAt(Math.exp(-clamp(dy, -24, 24) * 0.01), point.x, point.y);
+    } else {
       if (event.shiftKey && !dx) [dx, dy] = [dy, 0];
       setView(view.x - dx, view.y - dy);
-    },
-    { passive: false },
-  );
+    }
+    followView();
+  }
+  on(stage, "wheel", wheel, { passive: false });
 
   // Safari reports trackpad pinches as gesture events instead of ctrl+wheel.
   let pinch = 1;
@@ -1274,6 +1518,7 @@ export function createCanvas(root, state, hooks) {
     const point = pointIn(event);
     zoomAt(event.scale / pinch, point.x, point.y);
     pinch = event.scale;
+    followView();
   });
 
   // The browser scrolls to reveal a caret or a tabbed note. Turn that into a pan.
@@ -1364,7 +1609,7 @@ export function createCanvas(root, state, hooks) {
         connect(from, id);
       } else startEdit(id);
     } else if (event.key === " ") {
-      if (!event.repeat && focused) toggle(focused);
+      if (!event.repeat) spaceToggle = focused;
       spaceHeld = true;
       stage.classList.add("is-panning");
     } else if (event.key === ".") {
@@ -1382,8 +1627,32 @@ export function createCanvas(root, state, hooks) {
     return true;
   }
 
+  /** Grow or shrink the selected notes from the keyboard. */
+  function resizeKey(event) {
+    const [x, y] =
+      {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      }[event.key] ?? [];
+    if (x === undefined || !selection.size) return;
+    event.preventDefault();
+    for (const note of state.notes) {
+      if (!selection.has(note.id)) continue;
+      const { w, h } = box(note);
+      setSize(note, w + x * 20, y ? h + y * 20 : note.height);
+    }
+    commit();
+  }
+
   on(window, "keydown", (event) => {
     if (event.defaultPrevented) return;
+    if (gesture && event.key === "Escape" && !event.isComposing) {
+      event.preventDefault();
+      endGesture("revert");
+      return;
+    }
     const target =
       event.target instanceof Element ? event.target : document.body;
     if (target === editing?.input) return editorKey(event);
@@ -1395,7 +1664,11 @@ export function createCanvas(root, state, hooks) {
         return;
       if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
     }
-    if (event.isComposing || event.altKey || gesture) return;
+    if (event.isComposing || event.keyCode === 229 || gesture) return;
+    if (event.altKey) {
+      if (event.shiftKey && !event.metaKey && !event.ctrlKey) resizeKey(event);
+      return;
+    }
     if (
       (event.key === "Enter" || event.key === " ") &&
       target.closest("button, a")
@@ -1410,8 +1683,17 @@ export function createCanvas(root, state, hooks) {
     spaceHeld = false;
     stage.classList.remove("is-panning");
   }
-  on(window, "keyup", (event) => event.key === " " && releaseSpace());
-  on(window, "blur", releaseSpace);
+  on(window, "keyup", (event) => {
+    if (event.key !== " ") return;
+    if (spaceToggle && getNote(spaceToggle)) toggle(spaceToggle);
+    spaceToggle = null;
+    releaseSpace();
+  });
+  on(window, "blur", () => {
+    spaceToggle = null;
+    releaseSpace();
+    endGesture("interrupt");
+  });
 
   // --- Start ---------------------------------------------------------------
 
@@ -1438,16 +1720,17 @@ export function createCanvas(root, state, hooks) {
     redo,
     focus,
     attach,
+    /** Pan or zoom for wheel events over controls that float above the canvas. */
+    wheel,
+    /** Id of a new note that has no content yet, so it can be left out of saved files. */
+    draft() {
+      const note = editing && getNote(editing.id);
+      return note && isBlank(note) ? note.id : null;
+    },
     cancelPick(id) {
       if (!awaitingPick.delete(id)) return;
       const n = getNote(id);
-      if (
-        n &&
-        !n.text.trim() &&
-        !n.history.length &&
-        !n.files.length &&
-        editing?.id !== id
-      ) {
+      if (n && isBlank(n) && editing?.id !== id) {
         removeNotes([id]);
         commit();
       }

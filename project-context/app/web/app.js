@@ -127,15 +127,26 @@ function status(label, cls = "") {
   $("saved").textContent = label;
   $("saved").className = cls;
 }
+/** The map to store. A note that is still empty is not part of it yet. */
+function snapshot() {
+  const draft = canvas?.draft();
+  if (!draft) return state;
+  return {
+    ...state,
+    notes: state.notes.filter((n) => n.id !== draft),
+    edges: state.edges.filter((e) => e.from !== draft && e.to !== draft),
+  };
+}
 async function save(leaving = false) {
   if (!dirty || busy || failed) return;
   dirty = false;
   busy = true;
   try {
+    const map = snapshot();
     const result = await api(
       "save",
-      { state, revision },
-      leaving && JSON.stringify(state).length < 16000,
+      { state: map, revision },
+      leaving && JSON.stringify(map).length < 16000,
     );
     revision = result.revision;
     if (!dirty) status("Saved");
@@ -191,7 +202,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) save(true);
 });
 function exportMap() {
-  return api("export", { state }).then((data) => {
+  return api("export", { state: snapshot() }).then((data) => {
     const link = node("a", "");
     link.href = URL.createObjectURL(
       new Blob([data.markdown], { type: "text/markdown" }),
@@ -496,6 +507,19 @@ for (const id of ["fit", "group", "ungroup", "undo", "redo"])
 on("minus", () => canvas.zoom(1 / 1.2));
 on("plus", () => canvas.zoom(1.2));
 on("percent", () => canvas.zoom(1 / state.view.zoom));
+// The toolbars float over the canvas. Scrolling on one still pans, and pinching must not zoom the page.
+document.querySelector("main").addEventListener(
+  "wheel",
+  (e) => {
+    if (canvas && !$("surface").contains(e.target)) canvas.wheel(e);
+  },
+  { passive: false },
+);
+// After a mouse click, hand the keyboard back to the canvas so Escape, undo and arrows keep working.
+for (const bar of document.querySelectorAll(".floater"))
+  bar.addEventListener("click", (e) => {
+    if (e.detail) e.target.closest("button")?.blur();
+  });
 $("filter").oninput = showList;
 for (const b of $("levels").children) {
   b.onclick = () => {
@@ -516,7 +540,7 @@ async function start() {
   $("location").textContent = data.path;
   $("saved").title = data.path;
   $("gestures").textContent =
-    "Scroll or Space-drag to pan. Pinch or Ctrl-scroll to zoom. Drag a handle to connect notes. Shift-click to select several. Drag selected text onto the canvas or press Cmd/Ctrl + Shift + Enter to split it.";
+    "Scroll or Space-drag to pan. Pinch or Ctrl-scroll to zoom. Shift-click to select several. Drag selected text onto the canvas or press Cmd/Ctrl + Shift + Enter to split it.";
   $("sidebar").hidden = window.innerWidth < 950;
   $("history").setAttribute("aria-pressed", String(!$("sidebar").hidden));
   canvas = createCanvas($("surface"), state, {

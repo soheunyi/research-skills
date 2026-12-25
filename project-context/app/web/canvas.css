@@ -70,6 +70,11 @@
   cursor: grabbing !important;
 }
 
+.rc-stage[data-gesture="resize"],
+.rc-stage[data-gesture="resize"] * {
+  cursor: var(--rc-cursor) !important;
+}
+
 .rc-stage[data-gesture="marquee"],
 .rc-stage.is-linking,
 .rc-stage.is-linking * {
@@ -102,7 +107,7 @@
   box-shadow:
     0 1px 2px rgb(30 28 24 / 0.04),
     0 3px 10px rgb(30 28 24 / 0.04);
-  cursor: default;
+  cursor: grab;
   transition:
     border-color 120ms,
     box-shadow 120ms;
@@ -153,8 +158,11 @@
     0 6px 18px rgb(30 28 24 / 0.07);
 }
 
+/* The field fills a note that is taller than its text, so any click inside keeps writing. */
 .rc-note.is-editing {
   z-index: 2;
+  display: flex;
+  flex-direction: column;
   cursor: text;
 }
 
@@ -253,6 +261,7 @@
 
 .rc-input {
   display: block;
+  flex: 1 0 auto;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -336,16 +345,225 @@
   padding: 0 5px;
 }
 
+/* Moving and resizing. Handle sizes are in screen pixels at every zoom. */
+
+.rc-grip {
+  --rc-px: calc(1px * var(--rc-inverse, 1));
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--rc-muted);
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 120ms;
+}
+
+.rc-grip svg {
+  width: 20px;
+  height: 8px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.rc-grip span {
+  display: none;
+}
+
+.rc-note:is(:hover, .is-primary) > .rc-grip {
+  opacity: 0.6;
+}
+
+/* While editing, the note's text is for selecting. The grip becomes a tab to drag by. */
+.rc-note.is-editing > .rc-grip {
+  top: auto;
+  bottom: 100%;
+  z-index: 2;
+  min-width: 92px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--rc-accent);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: var(--rc-panel);
+  color: var(--rc-accent);
+  font-weight: 500;
+  opacity: 1;
+  pointer-events: auto;
+  cursor: grab;
+  transform: translateX(-50%) scale(var(--rc-inverse, 1));
+  transform-origin: 50% 100%;
+}
+
+.rc-note.is-editing > .rc-grip:hover {
+  background: #eeeffa;
+}
+
+.rc-note.is-editing > .rc-grip span {
+  display: inline;
+}
+
+.rc-resize {
+  --rc-px: calc(1px * var(--rc-inverse, 1));
+  /* How far a handle reaches outside and inside the note. */
+  --rc-out: calc(7px * var(--rc-inverse, 1));
+  --rc-in: calc(4px * var(--rc-inverse, 1));
+  position: absolute;
+}
+
+.rc-resize:is([data-resize="n"], [data-resize="s"]) {
+  left: 0;
+  right: 0;
+  height: calc(var(--rc-out) + var(--rc-in));
+  cursor: ns-resize;
+}
+.rc-resize:is([data-resize="e"], [data-resize="w"]) {
+  top: 0;
+  bottom: 0;
+  width: calc(var(--rc-out) + var(--rc-in));
+  cursor: ew-resize;
+}
+.rc-resize:is(
+  [data-resize="ne"],
+  [data-resize="se"],
+  [data-resize="sw"],
+  [data-resize="nw"]
+) {
+  --rc-out: calc(12px * var(--rc-inverse, 1));
+  --rc-in: calc(8px * var(--rc-inverse, 1));
+  width: calc(var(--rc-out) + var(--rc-in));
+  height: calc(var(--rc-out) + var(--rc-in));
+}
+.rc-resize:is([data-resize="se"], [data-resize="nw"]) {
+  cursor: nwse-resize;
+}
+.rc-resize:is([data-resize="ne"], [data-resize="sw"]) {
+  cursor: nesw-resize;
+}
+.rc-resize[data-resize^="n"] {
+  top: calc(-1 * var(--rc-out));
+}
+.rc-resize[data-resize^="s"] {
+  bottom: calc(-1 * var(--rc-out));
+}
+.rc-resize[data-resize$="e"] {
+  right: calc(-1 * var(--rc-out));
+}
+.rc-resize[data-resize$="w"] {
+  left: calc(-1 * var(--rc-out));
+}
+
+/* The visible part: a bar on each side and a square on each corner, centered on the border. */
+.rc-resize::before {
+  content: "";
+  position: absolute;
+  border-radius: calc(2 * var(--rc-px));
+  background: var(--rc-accent);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.rc-resize:is([data-resize="n"], [data-resize="s"])::before {
+  left: 50%;
+  width: min(calc(28 * var(--rc-px)), 40%);
+  height: calc(4 * var(--rc-px));
+  transform: translateX(-50%);
+}
+.rc-resize:is([data-resize="e"], [data-resize="w"])::before {
+  top: 50%;
+  width: calc(4 * var(--rc-px));
+  height: min(calc(28 * var(--rc-px)), 40%);
+  transform: translateY(-50%);
+}
+.rc-resize:is(
+    [data-resize="ne"],
+    [data-resize="se"],
+    [data-resize="sw"],
+    [data-resize="nw"]
+  )::before {
+  width: calc(10 * var(--rc-px));
+  height: calc(10 * var(--rc-px));
+  border: calc(1.5 * var(--rc-px)) solid var(--rc-accent);
+  background: var(--rc-panel);
+}
+.rc-resize[data-resize="n"]::before {
+  top: calc(5 * var(--rc-px));
+}
+.rc-resize[data-resize="s"]::before {
+  bottom: calc(5 * var(--rc-px));
+}
+.rc-resize[data-resize="e"]::before {
+  right: calc(5 * var(--rc-px));
+}
+.rc-resize[data-resize="w"]::before {
+  left: calc(5 * var(--rc-px));
+}
+.rc-resize:is([data-resize="ne"], [data-resize="nw"])::before {
+  top: calc(7 * var(--rc-px));
+}
+.rc-resize:is([data-resize="se"], [data-resize="sw"])::before {
+  bottom: calc(7 * var(--rc-px));
+}
+.rc-resize:is([data-resize="ne"], [data-resize="se"])::before {
+  right: calc(7 * var(--rc-px));
+}
+.rc-resize:is([data-resize="nw"], [data-resize="sw"])::before {
+  left: calc(7 * var(--rc-px));
+}
+
+.rc-note:is(:hover, .is-primary) > .rc-resize::before {
+  opacity: 1;
+}
+.rc-resize:hover::before {
+  background: var(--rc-accent) !important;
+}
+
+/* The grip tab takes the place of the top handle and connector. */
+.rc-note.is-editing
+  > :is(.rc-resize[data-resize="n"], .rc-handle[data-side="top"]) {
+  display: none;
+}
+
+/* Zoomed out, only the selected note has handles, and none of them reach inside it. */
+.rc-stage.is-far
+  .rc-note:not(.is-primary)
+  > :is(.rc-resize, .rc-handle, .rc-grip) {
+  display: none;
+}
+.rc-stage.is-far .rc-resize {
+  --rc-in: 0px !important;
+}
+
+.rc-stage:is(
+    [data-gesture="move"],
+    [data-gesture="marquee"],
+    [data-gesture="pan"]
+  )
+  .rc-note:not(.is-editing)
+  > :is(.rc-resize, .rc-handle),
+.rc-stage[data-gesture="resize"] .rc-handle,
+.rc-stage.is-linking .rc-resize {
+  visibility: hidden;
+}
+
 /* Connections */
 
 .rc-handle {
   position: absolute;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: 0;
   background: none;
   opacity: 0;
+  pointer-events: none;
   transform: translate(-50%, -50%) scale(var(--rc-inverse, 1));
   transition: opacity 120ms;
 }
@@ -365,27 +583,29 @@
   background: var(--rc-accent);
 }
 
+/* Clear of the note, so they never compete with moving or resizing it. */
 .rc-handle[data-side="right"] {
-  left: 100%;
+  left: calc(100% + 18px * var(--rc-inverse, 1));
   top: 50%;
 }
 .rc-handle[data-side="left"] {
-  left: 0;
+  left: calc(-18px * var(--rc-inverse, 1));
   top: 50%;
 }
 .rc-handle[data-side="top"] {
   left: 50%;
-  top: 0;
+  top: calc(-18px * var(--rc-inverse, 1));
 }
 .rc-handle[data-side="bottom"] {
   left: 50%;
-  top: 100%;
+  top: calc(100% + 18px * var(--rc-inverse, 1));
 }
 
 .rc-note:hover > .rc-handle,
 .rc-note.is-primary > .rc-handle,
 .rc-handle:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .rc-edges {

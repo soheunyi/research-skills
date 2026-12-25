@@ -37,6 +37,17 @@ class TestMap(unittest.TestCase):
         self.assertEqual(self.ws.load()["state"], state)
         self.assertIn("# Forecast", self.ws.canvas.read_text())
 
+    def test_note_sizes(self):
+        plain = dict(blank(), notes=[self.record])
+        self.assertNotIn("width", decode(encode(plain))["notes"][0])
+        sized = dict(blank(), notes=[dict(self.record, width=420, height=180.5)])
+        self.ws.save("new", sized)
+        self.assertEqual(self.ws.load()["state"], sized)
+        for size in ({"width": 0}, {"height": -5}, {"width": "wide"}, {"height": None}):
+            self.assertRaises(
+                ValueError, encode, dict(blank(), notes=[dict(self.record, **size)])
+            )
+
     def test_reject_invalid(self):
         self.assertRaises(
             ValueError, encode, dict(blank(), edges=[{"from": "absent", "to": "B"}])

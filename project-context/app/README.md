@@ -16,9 +16,11 @@ The browser opens on a loopback address. Use Ctrl+C in the terminal to stop the 
 
 - Click blank space to write. The first click outside an active note finishes editing or clears selection. Press Escape to finish early. Double-click to edit again.
 - Write Markdown, inline math like `$x^2$` and display math like `$$\\sum_i w_i = 1$$`. While editing, select text and drag it onto the canvas or use Cmd/Ctrl + Shift + Enter to split it off.
-- Drag a note to move it. Drag an edge handle onto another note to connect them, or onto empty space to continue the thought. Hover over a connector to delete it.
+- Drag a note from anywhere on it to move it. While editing, dragging selects text, so use the **Move** tab above the note. Escape cancels a drag in progress.
+- Hover over or select a note, then drag a side or corner to resize it. Text and math wrap to the width. The height you set is a minimum: a note always grows to fit its text. A single formula part that is wider than the note cannot wrap, so widen the note to see all of it. Drag the height below the text, or double-click a side or corner, to return to automatic size. From the keyboard, use Alt + Shift + arrow keys.
+- Drag a round dot beside a note onto another note to connect them, or onto empty space to continue the thought. Hover over a connection to delete it.
 - Drag a selection rectangle or Shift-click several notes. Use the group and ungroup buttons to move them together or separately. A second click on a group member selects it individually. Cmd/Ctrl + Z undoes edits for the current session.
-- Scroll or Space-drag to pan. Pinch on a trackpad or use Ctrl + wheel to zoom. Use 1 to fit all notes and 0 to reset zoom.
+- Scroll or Space-drag to pan, even while dragging a note. Pinch on a trackpad or use Ctrl + wheel to zoom. Use 1 to fit all notes and 0 to reset zoom. Below 40% zoom, only the selected note shows handles.
 - Select a note and use the paperclip to store a project-relative file path. Dropping a file prefills its name. Browsers hide the original directory, so check the path before linking. Click the link to open the file externally. The app checks file types and confines file links to the project. Only open trusted files.
 
 ## History
@@ -44,7 +46,7 @@ The significance levels are major, standard and minor. Older entries appear unde
 
 By default each resolved project directory has a separate private local file under `~/.local/share/research-manager/<project-key>/map.md`. The help panel shows its exact location. Changing the project path changes the key. Export a copy before moving the project. To keep a portable map beside your work or reopen an export, pass a dedicated path with `--canvas /path/to/map.md`. Keep private maps out of public repositories.
 
-Notes are Markdown with JSON metadata in HTML comments for positions, connections, file paths and the viewport. Preserve these comments when editing externally. The app checks revisions and uses a temporary file and atomic replacement on save. If another window has saved changes, export your edits before reloading. There is no automatic merge. The map limit is 12 MB.
+Notes are Markdown with JSON metadata in HTML comments for positions, sizes, connections, file paths and the viewport. Preserve these comments when editing externally. Sizes are stored only for notes you have resized, so older maps open unchanged. The app checks revisions and uses a temporary file and atomic replacement on save. If another window has saved changes, export your edits before reloading. There is no automatic merge. The map limit is 12 MB.
 
 The server binds to 127.0.0.1 and checks host and origin. Use on a trusted machine. Do not expose or forward the port. The app does not upload files or require Agent Manager. Desktop file handlers operate independently.
 
@@ -61,7 +63,7 @@ npm install --prefix build playwright@1.66.1
 NODE_PATH="$PWD/build/node_modules" CHANNEL=chrome node tests/browser.cjs
 ```
 
-The browser test uses a temporary project and a local Chrome installation. Omit CHANNEL if Playwright's Chromium is installed.
+The browser test drives a real pointer to cover moving, resizing, panning, zooming and editing. It uses temporary projects and a local Chrome installation. Omit CHANNEL if Playwright's Chromium is installed.
 
 ## Bundled dependencies
 
