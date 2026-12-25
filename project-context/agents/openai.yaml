@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Context"
+  short_description: "Recall decisions and explore tentative map notes"
+  default_prompt: "Use $project-context to resume this work. Separate established decisions and evidence from open questions on the map."

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Research Manager</title>
+    <link rel="icon" href="logo.svg" />
+    <link rel="stylesheet" href="vendor/katex.min.css" />
+    <link rel="stylesheet" href="canvas.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="vendor/purify.min.js"></script>
+    <script defer src="vendor/katex.min.js"></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <img src="logo.svg" width="30" height="30" alt="" />
+      <b>Research Manager</b><span class="slash">/</span>
+      <span id="project"></span>
+      <span class="spacer"></span>
+      <span id="saved" role="status">Loading…</span>
+      <button id="export" title="Export Markdown" data-icon="download"></button>
+      <button
+        id="help"
+        title="Help &amp; shortcuts"
+        data-icon="circle-help"
+      ></button>
+    </header>
+    <div id="warning" hidden role="alert"></div>
+    <div class="workspace">
+      <aside id="sidebar" hidden>
+        <div class="side-title">
+          <i data-icon="history"></i><strong>Project History</strong
+          ><span id="count"></span><span class="spacer"></span
+          ><button
+            id="refresh"
+            title="Refresh history"
+            data-icon="refresh-cw"
+          ></button
+          ><button id="close" title="Hide history" data-icon="x"></button>
+        </div>
+        <div id="browse">
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input
+              id="filter"
+              type="search"
+              placeholder="Search history"
+              aria-label="Search history"
+          /></label>
+          <div id="levels" class="row">
+            <button class="active" data-level="">All</button
+            ><button data-level="major">Major</button
+            ><button data-level="standard">Standard</button
+            ><button data-level="minor">Minor</button>
+          </div>
+          <div id="list"></div>
+        </div>
+        <section id="detail" hidden>
+          <div class="row back">
+            <button id="back" data-icon="arrow-left">All history</button
+            ><span class="spacer"></span
+            ><button
+              id="source"
+              data-icon="arrow-up-right"
+              title="Open original file"
+            ></button>
+          </div>
+          <article id="entry"></article>
+          <footer>
+            <button id="attach" class="primary" data-icon="link-2">
+              Link to note
+            </button>
+          </footer>
+        </section>
+      </aside>
+      <main>
+        <div id="surface"></div>
+        <div class="floater left-tools">
+          <button id="history" data-icon="panel-left" title="Toggle history">
+            History
+          </button>
+        </div>
+        <div class="floater tools">
+          <button id="add" class="primary" data-icon="plus" title="Add a note">
+            Note
+          </button>
+          <button id="file" data-icon="paperclip" title="Attach file"></button>
+          <span class="divider"></span>
+          <button id="group" data-icon="group" title="Group selection"></button>
+          <button
+            id="ungroup"
+            data-icon="ungroup"
+            title="Ungroup selection"
+          ></button>
+          <span class="divider"></span>
+          <button id="undo" data-icon="undo-2" title="Undo"></button>
+          <button id="redo" data-icon="redo-2" title="Redo"></button>
+        </div>
+        <div id="empty" hidden>
+          <svg
+            width="152"
+            height="95"
+            viewBox="0 0 152 95"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M23 45 C70 29 74 86 131 48"
+              stroke="#938ad7"
+              stroke-width="1.6"
+              stroke-dasharray="4 4"
+            />
+            <g transform="rotate(-11 45 43)">
+              <rect
+                x="14"
+                y="15"
+                width="63"
+                height="47"
+                rx="7"
+                fill="#f0edff"
+                stroke="#bbb2ef"
+              />
+              <path
+                d="M25 28 H53 M25 37 H65 M25 45 H44"
+                stroke="#9080df"
+                stroke-linecap="round"
+                stroke-width="3"
+              />
+            </g>
+            <g transform="rotate(9 108 55)">
+              <rect
+                x="80"
+                y="34"
+                width="58"
+                height="44"
+                rx="7"
+                fill="#fff"
+                stroke="#b7bbc7"
+              />
+              <path
+                d="M90 66 C98 65 97 43 106 55 S117 62 127 45"
+                stroke="#6e61cf"
+                stroke-width="2.4"
+                stroke-linecap="round"
+              />
+              <circle cx="127" cy="45" r="3" fill="#6e61cf" />
+            </g>
+            <path
+              d="M99 11 V22 M93.5 16.5 H104.5"
+              stroke="#ac98da"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+          <h1>Click anywhere to write</h1>
+          <p>Drag notes to arrange them. Connect ideas as you go.</p>
+        </div>
+        <div id="notice" hidden role="status"></div>
+        <span class="counter" id="stats"></span>
+        <div class="floater zoom">
+          <button id="minus" data-icon="minus" title="Zoom out"></button
+          ><button id="percent" title="Reset zoom">100%</button
+          ><button id="plus" data-icon="plus" title="Zoom in"></button
+          ><span class="divider"></span
+          ><button
+            id="fit"
+            data-icon="maximize-2"
+            title="Fit all notes"
+          ></button>
+        </div>
+      </main>
+    </div>
+    <dialog id="picker">
+      <div class="row">
+        <h2>Link a file</h2>
+        <span class="spacer"></span
+        ><button data-dismiss data-icon="x" title="Close"></button>
+      </div>
+      <form id="path-form">
+        <input
+          id="file-path"
+          aria-label="File path"
+          required
+          placeholder="Path inside this project"
+          autocomplete="off"
+        /><button class="primary">Link</button>
+      </form>
+      <div id="file-status" role="status"></div>
+      <div id="file-list"></div>
+    </dialog>
+    <dialog id="tips">
+      <div class="row">
+        <h2>Working on the map</h2>
+        <span class="spacer"></span
+        ><button data-dismiss data-icon="x" title="Close"></button>
+      </div>
+      <p>
+        Click the canvas to write. Double-click a note to edit. Use Markdown,
+        <code>$x^2$</code> or <code>$$…$$</code> for math.
+      </p>
+      <p id="gestures"></p>
+      <p>
+        Select a note, then open History to link a record. File links open in
+        your desktop apps. Drop a file or use the paperclip to choose its path.
+      </p>
+      <strong>Map location</strong>
+      <p id="location"></p>
+      <button class="primary" data-dismiss>Got it</button>
+    </dialog>
+  </body>
+</html>
