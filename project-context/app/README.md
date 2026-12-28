@@ -20,6 +20,7 @@ The browser opens on a loopback address. Use Ctrl+C in the terminal to stop the 
 - Hover over or select a note, then drag a side or corner to resize it. Text and math wrap to the width. The height you set is a minimum: a note always grows to fit its text. A single formula part that is wider than the note cannot wrap, so widen the note to see all of it. Drag the height below the text, or double-click a side or corner, to return to automatic size. From the keyboard, use Alt + Shift + arrow keys.
 - Drag a round dot beside a note onto another note to connect them, or onto empty space to continue the thought. Hover over a connection to delete it.
 - Drag a selection rectangle or Shift-click several notes. Use the group and ungroup buttons to move them together or separately. A second click on a group member selects it individually. Cmd/Ctrl + Z undoes edits for the current session.
+- Use the tidy button beside the group buttons to shorten connections and keep them from running behind notes. It starts from your arrangement and moves a note only where that clearly helps. Groups move as one. Select several notes to move only those. One undo restores every position. A crowded map may keep some crossings.
 - Scroll or Space-drag to pan, even while dragging a note. Pinch on a trackpad or use Ctrl + wheel to zoom. Use 1 to fit all notes and 0 to reset zoom. Below 40% zoom, only the selected note shows handles.
 - Select a note and use the paperclip to store a project-relative file path. Dropping a file prefills its name. Browsers hide the original directory, so check the path before linking. Click the link to open the file externally. The app checks file types and confines file links to the project. Only open trusted files.
 
@@ -54,6 +55,12 @@ The server binds to 127.0.0.1 and checks host and origin. Use on a trusted machi
 
 ```sh
 python3 -m unittest discover -s tests -v
+```
+
+The layout has its own test, which needs only Node:
+
+```sh
+node --test tests/tidy.test.mjs
 ```
 
 Optional browser integration test with Node and Playwright installed in the ignored build directory:

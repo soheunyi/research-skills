@@ -1,5 +1,5 @@
 /**
- * Freeform notebook canvas. No dependencies. Load canvas.css alongside it.
+ * Freeform notebook canvas. No outside dependencies. Load canvas.css alongside it.
  *
  * @typedef {{id:string,x:number,y:number,text:string,color:string,group:string|null,files:string[],history:string[],
  *   width?:number,height?:number}} Note
@@ -12,6 +12,9 @@
  * @typedef {{render(text:string):string,change():void,select(id:string|null):void,
  *   layout?():void,open(kind:AttachmentKind,value:string):void,pick(kind:AttachmentKind,id:string):void}} CanvasHooks
  */
+
+import { route } from "./route.js";
+import { tidy as arrange } from "./tidy.js";
 
 const NOTE_WIDTH = 288;
 const NOTE_HEIGHT = 72;
@@ -26,6 +29,7 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
 const DRAG_THRESHOLD = 4;
 const HISTORY_LIMIT = 200;
+const GLIDE_MS = 320;
 const COLORS = [
   ["", "White"],
   ["indigo", "Indigo"],
@@ -83,33 +87,6 @@ function iconButton(className, name, label) {
   });
   button.innerHTML = icon(name);
   return button;
-}
-
-/** Connector between two boxes, leaving from the sides that face each other. */
-function route(a, b) {
-  const dx = b.x + b.w / 2 - (a.x + a.w / 2);
-  const dy = b.y + b.h / 2 - (a.y + a.h / 2);
-  const sideways = Math.abs(dx) / (a.w + b.w) >= Math.abs(dy) / (a.h + b.h);
-  const nx = sideways ? Math.sign(dx) || 1 : 0;
-  const ny = sideways ? 0 : Math.sign(dy) || 1;
-  const x1 = a.x + a.w / 2 + (nx * a.w) / 2;
-  const y1 = a.y + a.h / 2 + (ny * a.h) / 2;
-  const x2 = b.x + b.w / 2 - nx * (b.w / 2 + 3);
-  const y2 = b.y + b.h / 2 - ny * (b.h / 2 + 3);
-  const bend = clamp(Math.hypot(x2 - x1, y2 - y1) * 0.4, 12, 140);
-  const [c1x, c1y, c2x, c2y] = [
-    x1 + nx * bend,
-    y1 + ny * bend,
-    x2 - nx * bend,
-    y2 - ny * bend,
-  ];
-  const [bx, by] = [x2 - nx * 8, y2 - ny * 8];
-  return {
-    line: `M${x1} ${y1}C${c1x} ${c1y} ${c2x} ${c2y} ${bx} ${by}`,
-    arrow: `M${x2} ${y2}L${bx - ny * 4.5} ${by - nx * 4.5}L${bx + ny * 4.5} ${by + nx * 4.5}Z`,
-    x: (x1 + 3 * c1x + 3 * c2x + bx) / 8,
-    y: (y1 + 3 * c1y + 3 * c2y + by) / 8,
-  };
 }
 
 /**
@@ -242,6 +219,8 @@ export function createCanvas(root, state, hooks) {
   let spaceHeld = false;
   /** Focused note that Space selects on release, unless Space was held to pan. */
   let spaceToggle = null;
+  /** While notes glide to new places: how far each is still drawn from where it belongs. */
+  let glide = null;
 
   const serialize = () =>
     JSON.stringify({ notes: state.notes, edges: state.edges });
@@ -253,9 +232,10 @@ export function createCanvas(root, state, hooks) {
   const edgeKey = (edge) => `${edge.from}\n${edge.to}`;
   const box = (note) => {
     const card = cards.get(note.id);
+    const offset = glide?.offsets.get(note.id);
     return {
-      x: note.x,
-      y: note.y,
+      x: note.x + (offset?.x ?? 0),
+      y: note.y + (offset?.y ?? 0),
       w: card?.w || NOTE_WIDTH,
       h: card?.h || NOTE_HEIGHT,
     };
@@ -309,6 +289,7 @@ export function createCanvas(root, state, hooks) {
 
   function travel(from, to, message) {
     if (gesture) return;
+    stopGlide();
     finishEdit();
     if (!from.length) return;
     to.push(current);
@@ -489,10 +470,42 @@ export function createCanvas(root, state, hooks) {
   function placeNotes() {
     for (const note of state.notes) {
       const { style } = cards.get(note.id).node;
-      style.left = `${note.x}px`;
-      style.top = `${note.y}px`;
+      const { x, y } = box(note);
+      style.left = `${x}px`;
+      style.top = `${y}px`;
     }
     drawLinks();
+  }
+
+  /** Draw notes moving from earlier positions to their stored ones, so the eye can follow them. */
+  function glideFrom(origins) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const start = performance.now();
+    const step = (now) => {
+      const left = (1 - clamp((now - start) / GLIDE_MS, 0, 1)) ** 3;
+      if (!left) return stopGlide();
+      const offsets = new Map();
+      for (const note of state.notes) {
+        const from = origins.get(note.id);
+        if (from)
+          offsets.set(note.id, {
+            x: (from.x - note.x) * left,
+            y: (from.y - note.y) * left,
+          });
+      }
+      glide = { offsets, frame: requestAnimationFrame(step) };
+      placeNotes();
+      placeToolbar();
+    };
+    step(start);
+  }
+
+  function stopGlide() {
+    if (!glide) return;
+    cancelAnimationFrame(glide.frame);
+    glide = null;
+    placeNotes();
+    placeToolbar();
   }
 
   function createEdgeView(key) {
@@ -954,6 +967,34 @@ export function createCanvas(root, state, hooks) {
     announce("Ungrouped");
   }
 
+  /** Shorten and untangle connections. With several notes selected, moves only those. Returns how many moved. */
+  function tidy() {
+    if (gesture) return 0;
+    stopGlide();
+    stopLinking();
+    finishEdit();
+    const places = arrange(
+      state.notes.map((note) => ({
+        id: note.id,
+        group: note.group,
+        ...box(note),
+      })),
+      state.edges,
+      selection.size > 1 ? selection : null,
+    );
+    const origins = new Map();
+    for (const [id, { x, y }] of places) {
+      const note = getNote(id);
+      origins.set(id, { x: note.x, y: note.y });
+      [note.x, note.y] = [x, y];
+    }
+    if (places.size) {
+      commit();
+      glideFrom(origins);
+    }
+    return places.size;
+  }
+
   function add(text = "") {
     finishEdit();
     const x = (stage.clientWidth / 2 - view.x) / view.zoom - NOTE_WIDTH / 2;
@@ -1156,6 +1197,7 @@ export function createCanvas(root, state, hooks) {
     window,
     "pointerdown",
     () => {
+      stopGlide();
       dragged = false;
       spaceToggle = null;
     },
@@ -1648,6 +1690,7 @@ export function createCanvas(root, state, hooks) {
 
   on(window, "keydown", (event) => {
     if (event.defaultPrevented) return;
+    stopGlide();
     if (gesture && event.key === "Escape" && !event.isComposing) {
       event.preventDefault();
       endGesture("revert");
@@ -1700,6 +1743,7 @@ export function createCanvas(root, state, hooks) {
   const stageSize = new ResizeObserver(placeToolbar);
   stageSize.observe(stage);
   instances.set(root, () => {
+    stopGlide();
     finishEdit();
     lifetime.abort();
 
@@ -1716,6 +1760,7 @@ export function createCanvas(root, state, hooks) {
     zoom: (factor) => zoomAt(factor),
     group,
     ungroup,
+    tidy,
     undo,
     redo,
     focus,
