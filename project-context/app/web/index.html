@@ -33,7 +33,7 @@
     </header>
     <div id="warning" hidden role="alert"></div>
     <div class="workspace">
-      <aside id="sidebar" hidden>
+      <aside id="sidebar" tabindex="-1" hidden>
         <div class="side-title">
           <i data-icon="history"></i><strong>Project History</strong
           ><span id="count"></span><span class="spacer"></span
@@ -71,7 +71,7 @@
               title="Open original file"
             ></button>
           </div>
-          <article id="entry"></article>
+          <article id="entry" tabindex="-1"></article>
           <footer>
             <button id="attach" class="primary" data-icon="link-2">
               Link to note

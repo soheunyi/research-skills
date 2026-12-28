@@ -260,7 +260,8 @@ function showList() {
     badge(button, r);
     button.append(node("div", r.title));
     button.title = r.name;
-    button.onclick = () => showDetail(r);
+    button.dataset.record = r.name;
+    button.onclick = () => openRecord(r);
     list.append(button);
     found++;
   }
@@ -301,6 +302,8 @@ function updateAttach() {
   if (!current || !canvas) return;
   const note = state.notes.find((n) => n.id === canvas.selected());
   const linked = note?.history.some((h) => sameRecord(h, current.name));
+  // A disabled button drops the focus, which would hand the keys to the canvas.
+  if (linked && document.activeElement === $("attach")) focusRecord();
   $("attach").disabled = !!linked;
   $("attach").textContent = linked
     ? "Linked to this note"
@@ -310,6 +313,22 @@ function updateAttach() {
         ? "Show linked note"
         : "Add to map";
 }
+/** With nothing focused, keys belong to the canvas: Backspace would delete the selected note. */
+function focusRecord() {
+  $("entry").focus({ preventScroll: true });
+}
+function openRecord(r) {
+  showDetail(r);
+  focusRecord();
+}
+function backToList() {
+  const name = current?.name;
+  showList();
+  const row = [...$("list").querySelectorAll(".record")].find(
+    (b) => b.dataset.record === name,
+  );
+  (row || $("sidebar")).focus();
+}
 function showDetail(r) {
   $("sidebar").hidden = false;
   $("history").setAttribute("aria-pressed", "true");
@@ -317,6 +336,7 @@ function showDetail(r) {
   $("browse").hidden = true;
   $("detail").hidden = false;
   const el = $("entry");
+  if (el.contains(document.activeElement)) focusRecord();
   el.replaceChildren(node("small", r.date));
   badge(el, r);
   const content = node("div", "");
@@ -334,7 +354,7 @@ function showDetail(r) {
     const other = historyFor(path);
     const link = node("button", other?.title || path);
     link.disabled = !other;
-    link.onclick = () => showDetail(other);
+    link.onclick = () => openRecord(other);
     el.append(link);
   }
   el.scrollTop = 0;
@@ -375,7 +395,7 @@ async function openLink(kind, value) {
       return;
     }
     const r = historyFor(value);
-    if (r) showDetail(r);
+    if (r) openRecord(r);
     else toast("Record unavailable: " + value);
   } else await external(kind, value);
 }
@@ -492,7 +512,7 @@ for (const b of document.querySelectorAll("[data-dismiss]"))
 on("history", () => toggleHistory($("sidebar").hidden));
 on("close", () => toggleHistory(false));
 on("refresh", loadHistory);
-on("back", showList);
+on("back", backToList);
 on("source", () => external("history", current.name));
 on("attach", () => {
   if (!canvas.selected() && linkedNote()) canvas.focus(linkedNote().id);
