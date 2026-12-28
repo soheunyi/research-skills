@@ -625,9 +625,50 @@ async function pointerTests() {
       await keyboard.press("Backspace");
       await counts(3, 1);
     }
+    step = "tidy clears an arrow, and one undo restores every note";
+    {
+      await deselect();
+      const [a, b] = [await at("a"), await at("b")];
+      const c = await screen("c");
+      // Put the third note across the arrow, covering part of both others.
+      const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      const from = await at("c");
+      const zoom = c.width / from.w;
+      await drag(c.cx, c.cy, (x - from.x) * zoom, (y - from.y) * zoom, 4);
+      await deselect();
+      const all = async () => [await at("a"), await at("b"), await at("c")];
+      const before = await all();
+      const covered = (notes) =>
+        notes.some((n, i) =>
+          notes
+            .slice(i + 1)
+            .some(
+              (m) =>
+                n.x < m.x + m.w &&
+                m.x < n.x + n.w &&
+                n.y < m.y + m.h &&
+                m.y < n.y + n.h,
+            ),
+        );
+      assert.ok(covered(before));
+      await $("#tidy").click();
+      await page.waitForTimeout(500);
+      const tidied = await all();
+      assert.ok(!covered(tidied));
+      const disk = await saved();
+      assert.deepEqual(
+        ["a", "b", "c"].map((id) => [disk[id].x, disk[id].y]),
+        tidied.map((n) => [n.x, n.y]),
+      );
+      await $("#tidy").click();
+      await page.waitForTimeout(500);
+      assert.deepEqual(await all(), tidied, "a second run changes nothing");
+      await $("#undo").click();
+      assert.deepEqual(await all(), before);
+    }
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: old maps, first-press and fast drags, lost release and capture, toolbar, pan and zoom, resize, groups, edges, editing grip, IME, empty notes, saved sizes",
+      "PASS: old maps, first-press and fast drags, lost release and capture, toolbar, pan and zoom, resize, groups, edges, editing grip, IME, empty notes, saved sizes, tidy",
     );
   } catch (e) {
     console.error(`FAILED STEP: ${step}`);

@@ -504,6 +504,14 @@ on("add", () => canvas.add(""));
 on("file", () => chooseFile(canvas.selected()));
 for (const id of ["fit", "group", "ungroup", "undo", "redo"])
   on(id, () => canvas[id]());
+on("tidy", () => {
+  const moved = canvas.tidy();
+  toast(
+    moved
+      ? "Moved " + moved + " note" + (moved === 1 ? "" : "s")
+      : "Nothing to tidy",
+  );
+});
 on("minus", () => canvas.zoom(1 / 1.2));
 on("plus", () => canvas.zoom(1.2));
 on("percent", () => canvas.zoom(1 / state.view.zoom));
